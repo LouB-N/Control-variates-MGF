@@ -36,7 +36,7 @@ def plot_lim(mean_values, std_values, t_list, filename, corr=True):
         plt.plot(t_list, m_val, color=colors[key], linestyle=linestyles[key], label=labels[key])
         plt.fill_between(t_list, m_val - s_val, m_val + s_val, color=colors[key], alpha=0.1)
     plt.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=3)
-    plt.xlabel("t")
+    plt.xlabel("u")
     if corr:
         plt.ylabel("mean estimated correlation")
     else:
@@ -51,9 +51,9 @@ def plot_lim(mean_values, std_values, t_list, filename, corr=True):
 
 def plot_lim_paired(mean_corr, mean_coef, t_list, filename):
     """
-    Paired plot of correlation and optimal coefficient limits.
-    Left: correlation for equal endpoints, with equal/unequal EVIs.
-    Right: optimal Control Variate coefficient.
+    Paired plot of variance reduction factor (1-corr^2) and optimal coefficient limits.
+    Left: variance reduction factor for equal endpoints, with equal/unequal EVIs (and equal endpoints).
+    Right: optimal Control Variate coefficient, with equal/unequal endpoints (and equal EVIs).
 
     Parameters
     ----------
@@ -64,41 +64,36 @@ def plot_lim_paired(mean_corr, mean_coef, t_list, filename):
     filename: string
         Name for the saved plot.
     """
-    corr_cases = {"same_same": (r"$\gamma^T=\gamma^S$", "blue", ":"), "same_t_sup": (r"$\gamma^T\ne\gamma^S$", "orange", "-")}
-    coef_cases = {"same_same": (r"$x_T^*=x_S^*$, $\gamma^T=\gamma^S$", "blue", ":"), "same_t_sup": (r"$x_T^*=x_S^*$, $\gamma^T>\gamma^S$", "orange", "-"),
-                  "t_sup_same": (r"$x_T^*>x_S^*$, $\gamma^T=\gamma^S$", "red", "--"), "s_sup_same": (r"$x_T^*<x_S^*$, $\gamma^T=\gamma^S$", "green", "-.")}
+    corr_cases = {
+        "same_same":   (r"$\gamma^T=\gamma^S$ ($\lim = \rho_{\infty}>0$)", "blue", ":"),
+        "same_t_sup":  (r"$\gamma^T\neq\gamma^S$ ($\lim = 1$)", "orange", "-"),
+    }
+    coef_cases = {
+        "same_same":  (r"$x_T^*=x_S^*$ ($\lim = w_{\infty}>0$)", "blue", ":"),
+        "t_sup_same": (r"$x_T^*>x_S^*$ ($\lim = +\infty$)", "red", "--"),
+        "s_sup_same": (r"$x_T^*<x_S^*$ ($\lim = 0$)", "green", "-."),
+    }
 
     fig, axes = plt.subplots(1, 2, figsize=(10, 5))
     # Left panel: correlation
     for key, (label, color, linestyle) in corr_cases.items():
-        m = np.asarray(mean_corr[key])
+        m = 1 - np.asarray(mean_corr[key])**2
         axes[0].plot(t_list, m, color=color, linestyle=linestyle, label=label, linewidth=2)
-    axes[0].set_xlabel(r"$t$")
-    axes[0].set_ylabel("estimated correlation")
-    axes[0].set_title("Correlation")
+    axes[0].set_xlabel(r"$u$")
+    axes[0].set_ylabel("estimated variance reduction factor")
+    axes[0].set_title("Variance reduction factor (Theorem 1)")
     axes[0].set_ylim(bottom=0)
+    axes[0].legend(loc="lower center", bbox_to_anchor=(0.5, -0.4),)
 
     # Right panel: optimal coefficient
     for key, (label, color, linestyle) in coef_cases.items():
         m = np.asarray(mean_coef[key])
         axes[1].plot(t_list, m, color=color, linestyle=linestyle, label=label, linewidth=2)
-    axes[1].set_xlabel(r"$t$")
-    axes[1].set_ylabel("estimated optimal coefficient")
-    axes[1].set_title(r"Optimal coefficient $w^*(t)$")
+    axes[1].set_xlabel(r"$u$")
+    axes[1].set_ylabel("estimated coefficient")
+    axes[1].set_title(r"Coefficient (Theorem 2)")
     axes[1].set_yscale("log")
-
-    # shared legend
-    legend_handles = [
-        Line2D([0], [0], color=color, linestyle=linestyle, label=label)
-        for label, color, linestyle in coef_cases.values()
-    ]
-    fig.legend(
-        handles=legend_handles,
-        loc="lower center",
-        bbox_to_anchor=(0.5, -0.08),
-        ncol=4,
-        frameon=True
-    )
+    axes[1].legend(loc="lower center", bbox_to_anchor=(0.5, -0.4), ncol=2)
 
     fig.tight_layout(w_pad=2.0)
     os.makedirs("results", exist_ok=True) # create folder results if necessary
