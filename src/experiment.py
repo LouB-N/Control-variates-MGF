@@ -4,108 +4,87 @@ from tqdm import tqdm
 import numpy as np
 import openturns as ot
 from src.functions.create_samples import create_samples
-from src.functions.plots import plot_lim, plot_lim_paired
-from src.functions.save_to_csv import save_lim_to_csv
+from src.functions.estimators import EMGF, EMGF_ACV
+from src.functions.plots import plot_var_ratio
+from scipy.integrate import quad, dblquad
+from scipy.special import gamma, gammainc
 
-
-# Argument parser setup
-parser = argparse.ArgumentParser(description="Tests limits of optimal CV coefficient and correlation.")
-parser.add_argument("--t_min", type=float, default=1)
-parser.add_argument("--t_max", type=float, default=150)
-parser.add_argument("--t_step", type=float, default=2)
-parser.add_argument("--n", type=int, default=1_000_000)
+parser = argparse.ArgumentParser(description="Variance ratio of the ACV and standard MGF estimators.")
+parser.add_argument("--n_list", type=int, nargs="+", default=[1_000, 10_000])
+parser.add_argument("--n_exp", type=int, default=1000)
+parser.add_argument("--n_u", type=int, default=50)
+parser.add_argument("--u_min", type=float, default=1)
+parser.add_argument("--u_max", type=int, default=120)
 parser.add_argument("--param_copula", type=float, default=3)
-parser.add_argument("--param_T", type=float, default=0.1)
-parser.add_argument("--param_S", type=float, default=0.1)
-parser.add_argument("--EVI", type=float, default=-2)
-parser.add_argument("--EVI_diff", type=float, default=1.5)
+parser.add_argument("--EVI", type=float, default=-0.5)
+parser.add_argument("--EVI_diff", type=float, default=1)
 parser.add_argument("--endpoint", type=float, default=1)
-parser.add_argument("--endpoint_diff", type=float, default=0.5)
-parser.add_argument("--n_exp", type=int, default=1)
+parser.add_argument("--m_ratio", type=int, default=2)
+parser.add_argument("--N_prop", type=int, default=10)
 args = parser.parse_args()
 
-t_list = np.arange(args.t_min, args.t_max, args.t_step)
-n_t, n_exp, n, m = len(t_list), args.n_exp, int(args.n), 1
+scenarios = {"equal": (args.EVI, args.EVI), "diff": (args.EVI, args.EVI - args.EVI_diff)} # (EVI_T, EVI_S)
 
-# Define key matrix configurations
-KEYS = [
-    "t_sup_s_sup",
-    "t_sup_same",
-    "t_sup_t_sup",
-    "same_s_sup",
-    "same_same",
-    "same_t_sup",
-    "s_sup_s_sup",
-    "s_sup_same",
-    "s_sup_t_sup",
-]
 
-cv_coef = {k: np.zeros((n_t, n_exp)) for k in KEYS}
-correlation = {k: np.zeros((n_t, n_exp)) for k in KEYS}
+def u_bound(N, evi_t, evi_s):
+    # value of u where growth condition (7) equals 1, with L(u) = endpoint**(1/EVI) for GPD marginals
+    return min(N**(-evi_s), N**(2 / (-1/evi_s - 1/evi_t))) / args.endpoint
 
-# Experiment scenarios setup
-scenarios = [
-    (args.EVI, args.EVI, ("same_same", "t_sup_same", "s_sup_same")),  # EVI_T == EVI_S
-    (args.EVI + args.EVI_diff, args.EVI, ("same_t_sup", "t_sup_t_sup", "s_sup_t_sup")),  # EVI_T > EVI_S
-    (args.EVI, args.EVI + args.EVI_diff, ("same_s_sup", "t_sup_s_sup", "s_sup_s_sup")),  # EVI_T < EVI_S
-]
+def mgf_neg(a, k, endpoint):
+    c = a * endpoint
+    return gamma(k + 1) * c**(-k) * gammainc(k, c)
 
-# Monte Carlo simulation loop
-for i in tqdm(range(n_exp), desc="Running experiment") :
-    random.seed(i); ot.RandomGenerator.SetSeed(i); np.random.seed(i) # set random seeds
+def surv_copula(p, q, theta):
+    s = ((-np.log1p(-p))**theta + (-np.log1p(-q))**theta)**(1 / theta)
+    return p + q + np.expm1(-s)
 
-    for evi_t, evi_s, (k_same, k_tsup, k_ssup) in scenarios:
-        sample_T, sample_S = create_samples(n, args.param_copula, args.param_T, evi_t, args.param_S, evi_s)
+def corr_factor(u_list, m_ratio, evi_t, evi_s, theta, endpoint):
+    k_t, k_s = -1 / evi_t, -1 / evi_s
+    def corr(u):
+        p = lambda t: (t / (u * endpoint))**k_t
+        q = lambda s: (s / (u * endpoint))**k_s
+        f = lambda s, t: np.exp(-t - s) * (surv_copula(p(t), q(s), theta) - p(t) * q(s))
+        cov = dblquad(f, 0, u * endpoint, 0, u * endpoint, epsabs=0, epsrel=1e-6)[0]
+        var_t = mgf_neg(2 * u, k_t, endpoint) - mgf_neg(u, k_t, endpoint)**2
+        var_s = mgf_neg(2 * u, k_s, endpoint) - mgf_neg(u, k_s, endpoint)**2
+        return cov / np.sqrt(var_t * var_s)
+    return 1 - (m_ratio / (1 + m_ratio)) * np.array([corr(u) for u in u_list])**2
 
-        sig_T = -evi_t * args.endpoint
-        sig_S = -evi_s * args.endpoint
+def theorem1_limit(m_ratio, evi, theta):
+    k, c = -1 / evi, 1 # c = 1 (same marginals)
+    g = lambda s: (s**(k * theta) + (1 - s)**(k * theta))**(1 / theta - 2) * (s * (1 - s))**(k * theta - 1)
+    v_B = k * (theta - 1) * quad(g, 0, 1, points=[0.5])[0]
+    return 1 - (m_ratio / (1 + m_ratio)) * v_B**2 / (4**(1 / evi) * c)
 
-        sample_T, sample_S = create_samples(n, args.param_copula, sig_T, evi_t, sig_S, evi_s)
 
-        shift_t_sup = sample_T + args.endpoint_diff
-        shift_s_sup = sample_T - args.endpoint_diff
 
-        for k, t in enumerate(t_list):
-            # Common shift to avoid overflow across all target/source configurations
-            X_all = np.concatenate([sample_T, sample_S, shift_t_sup, shift_s_sup])
-            M = np.max(X_all) if t >= 0 else np.min(X_all)
+ratios, u_lists, bounds, theory = {}, {}, {}, {}
+factor = 1 + 1 / args.N_prop  # n_tot / n
+N_dict = {n: int(n / args.N_prop) for n in args.n_list}
+ratios, u_lists, bounds, theory = {}, {}, {}, {}
+for name, (evi_t, evi_s) in scenarios.items():
+    bounds[name] = {n: u_bound(N_dict[n], evi_t, evi_s) for n in args.n_list}
+    u_lists[name] = np.geomspace(args.u_min, args.u_max, args.n_u)
+    ratios[name] = {}
+    theory[name] = factor * corr_factor(u_lists[name], args.m_ratio, evi_t, evi_s, args.param_copula, args.endpoint)
+    for n in args.n_list:
+        N, m = int(n/args.N_prop), args.m_ratio * n
+        mgf, acv = np.zeros((args.n_u, args.n_exp)), np.zeros((args.n_u, args.n_exp))
 
-            exp_T = np.exp(t * (sample_T - M))
-            exp_S = np.exp(t * (sample_S - M))
-            exp_T_tsup = np.exp(t * (shift_t_sup - M))
-            exp_T_ssup = np.exp(t * (shift_s_sup - M))
-            var_S = np.nanvar(exp_S, ddof=1)
+        for i in tqdm(range(args.n_exp), desc=f"{name}, n={n}"):
+            random.seed(i); ot.RandomGenerator.SetSeed(i); np.random.seed(i) # set random seeds
+            T, S = create_samples(N + n + m, args.param_copula, -evi_t * args.endpoint, evi_t, -evi_s * args.endpoint, evi_s)
+            T, S = T - args.endpoint, S - args.endpoint # same shift for all replications, avoids overflow
+            T_N, S_N = T[:N], S[:N] # independent sample for the coefficient
+            T_n, S_n, S_nm = T[N:N + n], S[N:N + n], S[N:]
 
-            # CV coef (because the shift M is the same on both variable, the coefficient is unchanged)
-            cv_coef[k_same][k, i] = np.cov(exp_T, exp_S, ddof=1)[0, 1] / var_S
-            cv_coef[k_tsup][k, i] = np.cov(exp_T_tsup, exp_S, ddof=1)[0, 1] / var_S
-            cv_coef[k_ssup][k, i] = np.cov(exp_T_ssup, exp_S, ddof=1)[0, 1] / var_S
+            for k, u in enumerate(u_lists[name]):
+                mgf[k, i] = EMGF(T[:N+n], u)
+                acv[k, i] = EMGF_ACV(T_n, S_n, S_nm, u, T_CV=T_N, S_CV=S_N)
 
-            # Correlation (invariant to the shift M)
-            correlation[k_same][k, i] = np.corrcoef(exp_T, exp_S)[0, 1]
-            correlation[k_tsup][k, i] = np.corrcoef(exp_T_tsup, exp_S)[0, 1]
-            correlation[k_ssup][k, i] = np.corrcoef(exp_T_ssup, exp_S)[0, 1]           
+        ratios[name][n] = np.var(acv, axis=1, ddof=1) / np.var(mgf, axis=1, ddof=1)
 
-# Compute statistics
-mean_coef = {k: np.nanmean(cv_coef[k], axis=1) for k in KEYS}
-std_coef = {k: np.nanstd(cv_coef[k], axis=1) for k in KEYS}
-mean_corr = {k: np.nanmean(correlation[k], axis=1) for k in KEYS}
-std_corr = {k: np.nanstd(correlation[k], axis=1) for k in KEYS}
+asymp_limits = {"equal": factor * theorem1_limit(args.m_ratio, args.EVI, args.param_copula), "diff": factor}
 
-# save results to csv
-save_lim_to_csv(mean_coef, std_coef, mean_corr, std_corr, t_list, n, args.param_copula, args.param_T, args.param_S,
-                args.EVI, args.EVI_diff, args.endpoint_diff)
-
-# plot results
-plot_lim(mean_coef, std_coef, t_list,
-        filename=(f"lim_CV_coef_t_min={t_list[0]}_t_max={t_list[-1]}_n={n}_param_copula={args.param_copula}_"
-        f"param_T={args.param_T}_param_S={args.param_S}_EVI={args.EVI}_EVI_diff={args.EVI_diff}_endpoint_diff={args.endpoint_diff}"),
-        corr=False) # Plot 1: Mean optimal CV coefficient
-plot_lim(mean_corr, std_corr, t_list,
-        filename=(f"lim_corr_t_min={t_list[0]}_t_max={t_list[-1]}_n={n}_param_copula={args.param_copula}_"
-        f"param_T={args.param_T}_param_S={args.param_S}_EVI={args.EVI}_EVI_diff={args.EVI_diff}_endpoint_diff={args.endpoint_diff}"),
-        corr=True) # Plot 2: Mean correlation
-plot_lim_paired(mean_corr, mean_coef, t_list,
-                filename=(f"both_lim_t_min={t_list[0]}_t_max={t_list[-1]}_n={n}_param_copula={args.param_copula}_"
-                f"param_T={args.param_T}_param_S={args.param_S}_EVI={args.EVI}_EVI_diff={args.EVI_diff}_endpoint_diff={args.endpoint_diff}"),
-                ) # Plot 3: Paired plot (1-correlation^2 and optimal CV coefficient)
+plot_var_ratio(ratios, theory, u_lists, bounds, scenarios, N_dict, asymp_limits=asymp_limits,
+               filename=f"var_ratio_n={args.n_list}_N=n_div_{args.N_prop}_n_exp={args.n_exp}_param_copula={args.param_copula}_EVI={args.EVI}_EVI_diff={args.EVI_diff}")

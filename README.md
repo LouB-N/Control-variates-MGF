@@ -55,10 +55,10 @@ Execute these commands from the main project folder:
   Run with custom parameters (example):
 
   ```bash
-  python -m src.experiment --t_min 5 --t_max 100 --t_step 5 --n 500_000 --param_copula 5 --param_T 0.2 --param_S 0.3 --EVI -1.5 --EVI_diff 0.5 --endpoint 1 --endpoint_diff 0.4 --n_exp 10
+  python -m src.experiment --n_list 100+1_000 --n_exp 100 --n_u 10 --u_min 1 --u_max 30 --param_copula 5 --EVI -0.5 --EVI_diff 1 --endpoint 1 --m_ratio 3 --N_prop 10
   ```
 
-The results will be saved in the `results` directory as `.csv` (for detailed results), `.png` (for quick preview) and `.eps` (as vector format).
+The results will be saved in the `results` directory as `.png` (for quick preview) and `.eps` (as vector format).
 
 
 
@@ -68,11 +68,9 @@ The *src/functions/create_samples.py* file provides the function to create sampl
 
 The *src/functions/estimators.py* file provides the functions to compute the variance-reduced MGF estimators presented in the article (with exact and approximate control variates).
 
-The *src/functions/plot.py* file provides the function to create the plots.
+The *src/functions/plot.py* file provides the function to create the plot.
 
-The *src/functions/save_to_csv* file provides the function to save the detailed results to a csv file.
-
-The *src/experiment.py* file provides the code to run the expriment, saving the results to a csv and creating associated plots.
+The *src/experiment.py* file provides the code to run the expriment, creating associated plots.
 
 
 ## License

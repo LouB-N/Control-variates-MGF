@@ -1,101 +1,32 @@
 import matplotlib.pyplot as plt
-from matplotlib.lines import Line2D
 import os
-import numpy as np
 plt.set_loglevel("ERROR")
 
 
-def plot_lim(mean_values, std_values, t_list, filename, corr=True):
-    """
-    Plot mean correlation/optimal coefficient across z values, to study its limit.
-
-    Parameters
-    ----------
-    mean_values, std_values: arrays
-        Mean and standard deviations of estimated coefficients.
-    t_list: array
-        Parameters t values.
-    filename: string
-        Name for the saved plot.
-    corr: boolean
-        If True, label for correlation, else label for optimal coefficient.
-    """
-    labels = {"t_sup_same": r"$x*_T > x*_S, \gamma^T = \gamma^S$", "t_sup_t_sup": r"$x*_T > x*_S, \gamma^T > \gamma^S$", "t_sup_s_sup": r"$x*_T > x*_S, \gamma^T < \gamma^S$",
-              "same_same": r"$x*_T = x*_S, \gamma^T = \gamma^S$", "same_t_sup": r"$x*_T = x*_S, \gamma^T > \gamma^S$", "same_s_sup": r"$x*_T = x*_S, \gamma^T < \gamma^S$",
-              "s_sup_same": r"$x*_T < x*_S, \gamma^T = \gamma^S$", "s_sup_t_sup": r"$x*_T < x*_S, \gamma^T > \gamma^S$", "s_sup_s_sup": r"$x*_T < x*_S, \gamma^T < \gamma^S$"}
-    linestyles = {"same_same": ":", "same_t_sup": "-", "same_s_sup": "--",
-              "t_sup_same": ":", "t_sup_t_sup": "-", "t_sup_s_sup": "--",
-              "s_sup_same": ":", "s_sup_t_sup": "-", "s_sup_s_sup": "--"}
-    colors = {"same_same": "red", "same_t_sup": "orange", "same_s_sup": "pink",
-              "t_sup_same": "blue", "t_sup_t_sup": "blue", "t_sup_s_sup": "blue",
-              "s_sup_same": "green", "s_sup_t_sup": "green", "s_sup_s_sup": "green"}
-    plt.figure(figsize=(10, 6))
-    for key in list(labels.keys()):
-        m_val = mean_values[key]
-        s_val = std_values[key]
-        plt.plot(t_list, m_val, color=colors[key], linestyle=linestyles[key], label=labels[key])
-        plt.fill_between(t_list, m_val - s_val, m_val + s_val, color=colors[key], alpha=0.1)
-    plt.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=3)
-    plt.xlabel("u")
-    if corr:
-        plt.ylabel("mean estimated correlation")
-    else:
-        plt.ylabel("mean estimated optimal coefficient")
-        plt.yscale("log")
-    plt.tight_layout()
+def plot_var_ratio(ratios, theory, u_lists, bounds, scenarios, N_dict, filename, asymp_limits, zoom_only=True):
+    ylims = {"full range": {"equal": (0.35, None), "diff": (0.5, None)}, "zoom": {"equal": (0.45, 1.05), "diff": (0.55, 1.15)}}
+    rows = [("log", "full range"), ("linear", "zoom")][int(zoom_only):]
+    fig, axes = plt.subplots(len(rows), 2, figsize=(10, 4), dpi=300, sharex="col", squeeze=False)
+    styles = [{"color": "blue", "sty1": (0,(2,1)), "sty2": (0,(4,2)), "marker": None}, {"color": "orange", "sty1": (0,(4,1,1,1)), "sty2": (0,(5,3,1,3)), "marker": None}]
+    for row, (yscale, tag) in enumerate(rows):
+        for ax, (name, (evi_t, evi_s)) in zip(axes[row], scenarios.items()):
+            for (n, ratio), st in zip(ratios[name].items(), styles):
+                ax.plot(u_lists[name], ratio, label=rf"$n={n}$, $n_{{tot}}={n + N_dict[n]}$", color=st["color"], linestyle=st["sty1"])
+                ax.axvline(bounds[name][n], color=st["color"], linestyle=st["sty2"], label=rf"Condition (7) $=1$, $N={N_dict[n]}$")
+            ax.plot(u_lists[name], theory[name], color="black", label=r"$\rho_u$")
+            ax.axhline(asymp_limits[name], color="red", linestyle=(0,(5,3,1,3,1,3)), label=r"$\rho_\infty$")
+            ax.axhline(1, color="gray", linestyle=":", alpha=0.5)
+            ax.set_xscale("log")
+            ax.set_yscale(yscale)
+            ax.set_ylim(*ylims[tag][name])
+            ax.set_xlim((u_lists[name][0], u_lists[name][-1]))
+            if row == 0:
+                ax.set_title(rf"$\gamma^T = \gamma^S = {evi_t}$" if name == "equal" else rf"$\gamma^T = {evi_t}, \gamma^S = {evi_s}$")
+            if row == len(rows) - 1:
+                ax.set_xlabel(r"$u$")
+        axes[row, 0].set_ylabel(r"$\mathrm{Var}(\hat{M}_n^{ACV}) / \mathrm{Var}(\hat{M}_{n_{tot}})$" + (f"\n({tag})" if not zoom_only else ""))
+    fig.tight_layout()
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="upper center", bbox_to_anchor=(0.5, 0.02), ncol=3, handlelength=3)
     os.makedirs("results", exist_ok=True) # create folder results if necessary
-    plt.savefig(os.path.join("results", f"{filename}.png"), bbox_inches="tight") # save as png for quick preview
-    plt.savefig(os.path.join("results", f"{filename}.eps"), bbox_inches="tight") # save as eps for vector format
-
-
-
-def plot_lim_paired(mean_corr, mean_coef, t_list, filename):
-    """
-    Paired plot of variance reduction factor (1-corr^2) and optimal coefficient limits.
-    Left: variance reduction factor for equal endpoints, with equal/unequal EVIs (and equal endpoints).
-    Right: optimal Control Variate coefficient, with equal/unequal endpoints (and equal EVIs).
-
-    Parameters
-    ----------
-    mean_corr, mean_corr: arrays
-        Mean estimated correlation and optimal CV coefficient.
-    t_list: array
-        Parameters t values.
-    filename: string
-        Name for the saved plot.
-    """
-    corr_cases = {
-        "same_same":   (r"$\gamma^T=\gamma^S$ ($\lim = \rho_{\infty}>0$)", "blue", ":"),
-        "same_t_sup":  (r"$\gamma^T\neq\gamma^S$ ($\lim = 1$)", "orange", "-"),
-    }
-    coef_cases = {
-        "same_same":  (r"$x_T^*=x_S^*$ ($\lim = w_{\infty}>0$)", "blue", ":"),
-        "t_sup_same": (r"$x_T^*>x_S^*$ ($\lim = +\infty$)", "red", "--"),
-        "s_sup_same": (r"$x_T^*<x_S^*$ ($\lim = 0$)", "green", "-."),
-    }
-
-    fig, axes = plt.subplots(1, 2, figsize=(10, 5))
-    # Left panel: correlation
-    for key, (label, color, linestyle) in corr_cases.items():
-        m = 1 - np.asarray(mean_corr[key])**2
-        axes[0].plot(t_list, m, color=color, linestyle=linestyle, label=label, linewidth=2)
-    axes[0].set_xlabel(r"$u$")
-    axes[0].set_ylabel("estimated variance reduction factor")
-    axes[0].set_title("Variance reduction factor (Theorem 1)")
-    axes[0].set_ylim(bottom=0)
-    axes[0].legend(loc="lower center", bbox_to_anchor=(0.5, -0.4),)
-
-    # Right panel: optimal coefficient
-    for key, (label, color, linestyle) in coef_cases.items():
-        m = np.asarray(mean_coef[key])
-        axes[1].plot(t_list, m, color=color, linestyle=linestyle, label=label, linewidth=2)
-    axes[1].set_xlabel(r"$u$")
-    axes[1].set_ylabel("estimated coefficient")
-    axes[1].set_title(r"Coefficient (Theorem 2)")
-    axes[1].set_yscale("log")
-    axes[1].legend(loc="lower center", bbox_to_anchor=(0.5, -0.4), ncol=2)
-
-    fig.tight_layout(w_pad=2.0)
-    os.makedirs("results", exist_ok=True) # create folder results if necessary
-    plt.savefig(os.path.join("results", f"{filename}.png"), bbox_inches="tight") # save as png for quick preview
-    plt.savefig(os.path.join("results", f"{filename}.eps"), bbox_inches="tight") # save as eps for vector format
+    plt.savefig(os.path.join("results", f"{filename}.png"), bbox_inches="tight")
+    plt.savefig(os.path.join("results", f"{filename}.eps"), bbox_inches="tight")
