@@ -23,7 +23,7 @@ parser.add_argument("--m_ratio", type=int, default=2)
 parser.add_argument("--N_prop", type=int, default=10)
 args = parser.parse_args()
 
-scenarios = {"equal": (args.EVI, args.EVI), "diff": (args.EVI, args.EVI - args.EVI_diff)} # (EVI_T, EVI_S)
+scenarios = {"equal": (args.EVI, args.EVI), "diff": (args.EVI - args.EVI_diff, args.EVI)} # (EVI_T, EVI_S)
 
 
 def u_bound(N, evi_t, evi_s):
